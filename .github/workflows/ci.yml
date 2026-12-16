@@ -1,0 +1,134 @@
+name: Formal & Triple-Independent Verification CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python:
+    name: Verifier 1 — Python (Stdlib + SHA-256 + Lean Sync)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run Python verifier, SHA-256 check, and Lean↔data sync
+        run: python3 python/verify_circuits.py
+
+  c99:
+    name: Verifier 2 — Strict C99
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile with strict C99 flags and run verifier
+        run: |
+          gcc -std=c99 -O2 -Wall -Wextra -Werror c99/verify_circuits.c -o verify_circuits
+          ./verify_circuits data
+
+  julia:
+    name: Verifier 3 — Pure-Stdlib Julia
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: "1.11"
+      - name: Run Julia verifier
+        run: julia --startup-file=no julia/verify_circuits.jl
+
+  lean:
+    name: Pure-Kernel Lean 4.37.0 Verification & Axiom Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan and Lean 4.37.0
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install leanprover/lean4:v4.37.0
+      - name: Build all pure-kernel Lean 4.37.0 proofs
+        run: lake build
+      - name: Audit kernel axioms on every master theorem
+        run: |
+          lake env lean InvolutoryMDS/Audit.lean | tee audit_output.txt
+          if grep -E "sorryAx|Lean\.ofReduceBool|Lean\.trustCompiler" audit_output.txt; then
+            echo "ERROR: Non-standard axiom detected!"
+            exit 1
+          fi
+      - name: Nested-comment-aware forbidden token scan
+        run: |
+          python3 - <<'PY'
+          import glob, re, sys
+
+          def strip_lean_comments(src):
+              out, i, n, depth = [], 0, len(src), 0
+              in_str = False
+              while i < n:
+                  if depth == 0 and not in_str and src[i] == '"':
+                      in_str = True
+                      out.append('"')
+                      i += 1
+                  elif in_str:
+                      if src[i] == '\\' and i + 1 < n:
+                          i += 2
+                      elif src[i] == '"':
+                          in_str = False
+                          out.append('"')
+                          i += 1
+                      else:
+                          i += 1
+                  elif depth == 0 and src[i:i+2] == '--':
+                      while i < n and src[i] != '\n':
+                          i += 1
+                  elif src[i:i+2] == '/-':
+                      depth += 1
+                      i += 2
+                  elif depth > 0 and src[i:i+2] == '-/':
+                      depth -= 1
+                      i += 2
+                  elif depth == 0:
+                      out.append(src[i])
+                      i += 1
+                  else:
+                      i += 1
+              return "".join(out)
+
+          forbidden = re.compile(r"\b(sorry|admit|axiom|native_decide|unsafe|implemented_by)\b")
+          files = sorted(glob.glob("InvolutoryMDS.lean") + glob.glob("InvolutoryMDS/*.lean"))
+          bad = []
+          for path in files:
+              if path.endswith("Audit.lean"):
+                  continue
+              code = strip_lean_comments(open(path, encoding="utf-8").read())
+              for m in forbidden.finditer(code):
+                  bad.append((path, m.group(1)))
+          if bad:
+              print("FORBIDDEN TOKENS FOUND:", bad)
+              sys.exit(1)
+          print(f"Forbidden token scan passed across {len(files)} Lean files (0 violations).")
+          PY
+
+  paper:
+    name: Compile AMS LaTeX Paper (pdflatex)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install TeX Live
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            texlive-latex-base texlive-latex-recommended texlive-latex-extra \
+            texlive-fonts-recommended texlive-science
+      - name: Build paper PDF (2 passes)
+        working-directory: paper
+        run: |
+          pdflatex -interaction=nonstopmode -halt-on-error Involutory_MDS_LowLatency_Lean4.tex
+          pdflatex -interaction=nonstopmode -halt-on-error Involutory_MDS_LowLatency_Lean4.tex
+          test -s Involutory_MDS_LowLatency_Lean4.pdf
+          if grep -E "Undefined control sequence|Citation .* undefined|Reference .* undefined" Involutory_MDS_LowLatency_Lean4.log; then
+            echo "ERROR: LaTeX undefined references/citations found!"
+            exit 1
+          fi

@@ -1,0 +1,58 @@
+# 16x16 Involutory MDS Diffusion Circuit: 38 g-XORs, exact depth 4
+# Algebraic family: M = S * J_{x^-1, 1} * S^-1 over F_{2^4} = F_2[x]/(x^4 + x + 1)
+# Schedule: ops=((0,1), (1,2), (2,0), (3,1)), coeffs=(1, 1, x^-1, 1)
+GATE 16 = 1 ^ 8
+GATE 17 = 2 ^ 9
+GATE 18 = 3 ^ 7
+GATE 19 = 4 ^ 16
+GATE 20 = 0 ^ 11
+GATE 21 = 3 ^ 10
+GATE 22 = 6 ^ 14
+GATE 23 = 20 ^ 22
+GATE 24 = 18 ^ 20
+GATE 25 = 0 ^ 12
+GATE 26 = 19 ^ 24
+GATE 27 = 7 ^ 15
+GATE 28 = 6 ^ 21
+GATE 29 = 5 ^ 13
+GATE 30 = 21 ^ 29
+GATE 31 = 26 ^ 29
+GATE 32 = 0 ^ 16
+GATE 33 = 27 ^ 32
+GATE 34 = 12 ^ 24
+GATE 35 = 4 ^ 34
+GATE 36 = 32 ^ 34
+GATE 37 = 2 ^ 28
+GATE 38 = 17 ^ 25
+GATE 39 = 19 ^ 38
+GATE 40 = 24 ^ 30
+GATE 41 = 39 ^ 40
+GATE 42 = 15 ^ 20
+GATE 43 = 37 ^ 42
+GATE 44 = 13 ^ 17
+GATE 45 = 26 ^ 44
+GATE 46 = 27 ^ 37
+GATE 47 = 23 ^ 26
+GATE 48 = 37 ^ 39
+GATE 49 = 1 ^ 5
+GATE 50 = 17 ^ 49
+GATE 51 = 22 ^ 50
+GATE 52 = 33 ^ 50
+GATE 53 = 28 ^ 51
+OUTS 39 30 23 33 35 31 51 46 41 47 52 48 36 45 53 43
+ROW 00 1317
+ROW 01 2428
+ROW 02 4841
+ROW 03 8183
+ROW 04 1899
+ROW 05 29bb
+ROW 06 4266
+ROW 07 84cc
+ROW 08 3fb6
+ROW 09 41da
+ROW 10 83a5
+ROW 11 175b
+ROW 12 198a
+ROW 13 2b9f
+ROW 14 462e
+ROW 15 8c4d

@@ -1,0 +1,357 @@
+\documentclass[11pt,reqno]{amsart}
+
+\usepackage[margin=0.92in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage[hidelinks,
+  pdftitle={Low-Latency Involutory MDS Diffusion Circuits over Trinomial Quotient Rings with End-to-End Pure-Kernel Lean 4 Verification},
+  pdfauthor={Ivan Besevic}
+]{hyperref}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\F}{\mathbb{F}}
+\newcommand{\wt}{\operatorname{wt}}
+\newcommand{\GL}{\operatorname{GL}}
+\newcommand{\BN}{\mathcal{B}}
+
+\title[Low-Latency Involutory MDS Circuits in Lean 4]{%
+Low-Latency Involutory MDS Diffusion Circuits over Trinomial Quotient Rings\\
+with End-to-End Pure-Kernel Lean 4 Verification}
+
+\author{Ivan Be\v{s}evi\'{c}}
+\address{Independent Researcher}
+\email{b.ivan.fr@gmail.com}
+\thanks{ORCID: \href{https://orcid.org/0009-0004-4124-1465}{0009-0004-4124-1465}.}
+
+\date{December 16, 2026}
+
+\subjclass[2020]{Primary 94A60; Secondary 11T71, 68V20, 94B05}
+\keywords{Symmetric cryptography, MDS diffusion layers, involutory matrices, low-latency XOR circuits, trinomial quotient rings, formal verification, Lean~4}
+
+\begin{document}
+
+\begin{abstract}
+Involutory Maximum Distance Separable (MDS) linear layers over $(\F_2^w)^4$ ($w\in\{4,8\}$) achieve the optimal differential and linear branch number~$5$ while allowing identical encryption and decryption hardware. Despite extensive research on minimizing their two-input XOR gate count under strict logic-depth bounds, the low-latency Pareto frontier has remained largely stationary since Li, Sun, Li, Wei, and Hu (\emph{ToSC}~2019), who established $78$~XORs at depth~$4$ for $32\times 32$ ($w=8$) and $40$~XORs at depth~$4$ for $16\times 16$ ($w=4$).
+
+We break this barrier by abandoning finite-field irreducibility in favor of the non-field commutative trinomial quotient ring $R_8 = \F_2[x]/(x^8+x^2+1) \cong \F_2[x]/((x^4+x+1)^2)$, where multiplication by both $x$ and $x^{-1}=x^7+x$ requires only a single extra bit-XOR. Combining Jordan-conjugated involutions $M = S\, J_{a,b}\, S^{-1}$ over $R_8$ and $\F_{2^4}$ with depth-bounded straight-line program synthesis, we establish new area--latency Pareto records:
+(i)~\textbf{$73$ g-XORs at exact depth~$4$} for $32\times 32$ ($-5$~XORs, $-6.4\%$ below Li~et~al.\ \emph{ToSC}~2019);
+(ii)~\textbf{$69$ g-XORs at exact depth~$5$} for $32\times 32$ (improving upon Yang, Zeng, and Wang \emph{DCC}~2021's $70$-XOR unconstrained record at fixed depth~$5$);
+(iii)~\textbf{$68$ strict in-place s-XORs (zero ancilla) at exact depth~$6$} for $32\times 32$ (matching the $68$-XOR unconstrained benchmark in strict 32-wire reversible form);
+(iv)~\textbf{$38$ g-XORs at exact depth~$4$} for $16\times 16$ ($-2$~XORs, $-5.0\%$ below Li~et~al.\ \emph{ToSC}~2019); and
+(v)~\textbf{$37$ g-XORs at exact depth~$5$} for $16\times 16$.
+In addition, exploiting the ring cancellation $x + x^{-1} = x^7$ in $R_8$, we exhibit an ultra-sparse $32\times 32$ Hadamard involution $H(1,x,x^{-1},x^7)$ with only $168$ nonzero entries and maximum row weight~$7$, yielding an \textbf{$87$ g-XOR circuit at exact depth~$3$} (improving by $1$~XOR on Li~et~al.\ \emph{ToSC}~2019, while explicitly noting prior $86$-XOR heuristic depth-$3$ realizations).
+
+Finally, we provide an end-to-end, zero-dependency, \textbf{100\% pure-kernel Lean~4.37.0} formal verification of all six circuits directly on their Boolean XOR gate lists---certifying exact gate count, exact logic depth, DAG/in-place validity, $\F_2$-linearity, exact involutivity, optimal differential and linear branch number~$5$, and injectivity of all $69/69$ square block submatrices without \texttt{sorry}, \texttt{axiom}, or \texttt{native\_decide}---backed by triple-independent zero-float verifiers in Python, strict~C99, and Julia.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction}
+\label{sec:intro}
+
+Diffusion layers in substitution--permutation network (SPN) block ciphers and cryptographic permutations are commonly instantiated as $4\times 4$ block matrices over $\F_2^w$ (representing $4w\times 4w$ binary linear maps, typically $w=4$ for $16$-bit nibbles or $w=8$ for $32$-bit byte columns). A matrix $M\in \F_2^{4w\times 4w}$ is \emph{Maximum Distance Separable} (MDS) with respect to $w$-bit words if every $k\times k$ block submatrix ($1\le k\le 4$) is invertible over $\F_2$, which is equivalent to attaining the Singleton upper bound on both the differential and linear branch numbers:
+\begin{equation}
+\label{eq:branch}
+\BN_d(M) = \min_{x \in \F_2^{4w}\setminus\{0\}} \bigl(\wt_w(x) + \wt_w(Mx)\bigr) = 5,
+\quad
+\BN_\ell(M) = \min_{u \in \F_2^{4w}\setminus\{0\}} \bigl(\wt_w(u) + \wt_w(M^\top u)\bigr) = 5,
+\end{equation}
+where $\wt_w(x) \in \{0,1,2,3,4\}$ denotes the number of nonzero $w$-bit words in $x$. When $M$ is also \emph{involutory} ($M^2 = I_{4w}$), decryption reuses the exact same combinational diffusion circuit as encryption, eliminating inverse-matrix area overhead in hardware and reversible/quantum implementations.
+
+In low-latency hardware designs (such as QARMA, PRINCE-like primitives, and single-cycle memory encryption engines), minimizing two-input XOR gate count alone is insufficient: critical-path delay is governed by the \emph{circuit depth}~$D$, i.e., the maximum number of sequential two-input XOR gates from any input bit to any output bit. Two standard gate models are studied in the symmetric-key literature:
+\begin{itemize}[leftmargin=1.8em]
+  \item \textbf{General XOR (\texttt{g-XOR})}: A straight-line program (DAG) over $\F_2$ starting from $N$ input wires $w_0,\dots,w_{N-1}$, where each gate $k\in\{0,\dots,G-1\}$ creates a new wire $w_{N+k} = w_{a_k} \oplus w_{b_k}$ ($a_k, b_k < N+k$, $a_k\ne b_k$), and $N$ designated output wires produce $y = Mx$.
+  \item \textbf{Strict in-place / sequential XOR (\texttt{s-XOR})}: A zero-ancilla reversible circuit operating strictly on $N$ registers $r_0,\dots,r_{N-1}$ via in-place CNOT updates $r_{d_k} \leftarrow r_{d_k} \oplus r_{s_k}$ ($0\le d_k,s_k<N$, $d_k\ne s_k$), followed by a wire-relabeling permutation $\pi\in S_N$ (zero hardware cost). Every \texttt{s-XOR} circuit is a valid \texttt{g-XOR} circuit and also directly compiles to an $N$-qubit CNOT-only quantum circuit without ancilla qubits.
+\end{itemize}
+
+\subsection*{Main Contributions}
+This paper advances both the mathematical/circuit-complexity frontier and the formal-verification standard for cryptographic diffusion layers:
+\begin{enumerate}[leftmargin=1.8em]
+  \item \textbf{Trinomial Quotient-Ring Involutions.} Over $\F_2$, no irreducible polynomial of degree~$8$ is a trinomial (every irreducible degree-$8$ polynomial has weight $\ge 5$), imposing at least $3$ modular-reduction XORs per field shift by~$x$. Observing that MDS invertibility requires only that all block determinants be \emph{units} rather than nonzero elements of a field, we work in the commutative local ring $R_8 = \F_2[x]/(x^8+x^2+1) \cong \F_2[x]/((x^4+x+1)^2)$, where multiplication by $x$ and $x^{-1}=x^7+x$ each cost exactly \emph{one} bit-XOR.
+  \item \textbf{New Area--Latency Pareto Records.} By exhaustively enumerating length-$4$ word schedules $S$ in the Jordan-conjugated involution family $M = S\,J_{a,b}\,S^{-1}$ over $R_8$ and $\F_{2^4}$ and applying exact depth-constrained straight-line program optimization, we obtain five new area--latency Pareto improvements (Table~\ref{tab:summary}), including new depth-$4$ world records of \textbf{$73$~g-XORs} ($32\times 32$, $-5$~XORs) and \textbf{$38$~g-XORs} ($16\times 16$, $-2$~XORs), a new depth-$5$ record of \textbf{$69$~g-XORs} ($32\times 32$), and a \textbf{$68$ strict \texttt{s-XOR}} zero-ancilla depth-$6$ realization.
+  \item \textbf{Ultra-Sparse $168$-Ones Hadamard Involution.} Exploiting the cancellation $x + x^{-1} = x^7$ in $R_8$, we construct the $32\times 32$ involutory MDS Hadamard matrix $H(1, x, x^{-1}, x^7)$ containing only $168$ ones (density $16.4\%$) with row weights strictly in $\{5,7\}\subset [1, 2^3]$, yielding an $87$~g-XOR depth-$3$ circuit.
+  \item \textbf{End-to-End Pure-Kernel Lean~4.37.0 Verification.} Rather than trusting ad hoc scripts, we formalize all six circuits directly at the Boolean XOR gate level in Lean~4.37.0 (zero Mathlib, zero \texttt{sorry}, zero \texttt{native\_decide}, zero custom axioms), proving gate count, exact depth, DAG/in-place validity, linearity, involutivity, differential and linear branch number~$5$, and injectivity of all $69/69$ square block submatrices in $20.3\,\text{s}$ total clean build time.
+\end{enumerate}
+
+\section{Scholarly Attribution and Prior Work}
+\label{sec:prior}
+
+The systematic minimization of bit-level XOR counts for $4\times 4$ MDS matrices was initiated by Duval and Leurent~\cite{DuvalLeurent2018}, who introduced tree-search constructions achieving $35$~XORs for general (non-involutory) $16\times 16$ MDS matrices and $67$~XORs for general $32\times 32$ MDS matrices. Wang, Li, Tian, and Zeng~\cite{WangLiTianZeng2023} later established the algebraic lower bound $8w+2$ (and $8w+3$ over commutative subrings of $\F_2^{w\times w}$) for word-oriented general MDS matrices ($34/35$ for $w=4$ and $66/67$ for $w=8$).
+
+For \emph{involutory} MDS matrices under explicit depth bounds, Li, Sun, Li, Wei, and Hu~\cite{LiSunLiWeiHu2019} established the landmark \emph{ToSC}~2019 benchmarks:
+\begin{itemize}[leftmargin=1.8em]
+  \item $16\times 16$ involutory MDS at depth~$4$: \textbf{$40$~XORs};
+  \item $32\times 32$ involutory MDS at depth~$4$: \textbf{$78$~XORs} (improving on $84$);
+  \item $32\times 32$ involutory MDS at depth~$3$: \textbf{$88$~XORs}.
+\end{itemize}
+In the unconstrained-depth regime, Yang, Zeng, and Wang~\cite{YangZengWang2021} (\emph{DCC}~2021) improved unconstrained involutory MDS counts to \textbf{$35$~XORs} for $16\times 16$ (from $36$) and \textbf{$70$~XORs} for $32\times 32$ (from $78$), while subsequent hybrid and Hadamard constructions reached $68$~XORs for unconstrained $32\times 32$ involutory MDS matrices.
+
+\begin{remark}[Transparent attribution at depth~$3$]
+\label{rem:depth3}
+While our $32\times 32$ depth-$3$ circuit from the $168$-ones Hadamard involution $H(1,x,x^{-1},x^7)$ achieves $87$~g-XORs---improving by $1$~XOR upon Li~et~al.\ (\emph{ToSC}~2019, $88$~XORs)---subsequent heuristic optimization in the literature has reached $86$~XORs at depth~$3$. Accordingly, we do \emph{not} claim $87$ at depth~$3$ as an overall global depth-$3$ record; we present it as an explicit, algebraically transparent $168$-ones ring-Hadamard realization that improves on Li~et~al.~\cite{LiSunLiWeiHu2019} and is formally certified end-to-end in Lean~4.37.0.
+\end{remark}
+
+\begin{table}[t]
+\centering
+\caption{Summary of all six formally verified involutory MDS diffusion circuits and comparison with prior 2019--2026 literature benchmarks. All circuits have exact differential and linear branch number~$5$ and $69/69$ full-rank square block submatrices.}
+\label{tab:summary}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccccl@{}}
+\toprule
+Circuit ID & Dim. & Model & $D$ & XORs & Prior Benchmark & Status \\
+\midrule
+\texttt{inv32\_d4\_73} & $32\times 32$ & \texttt{g-XOR} & $4$ & \textbf{73} & 78 (ToSC '19~\cite{LiSunLiWeiHu2019}) & \textbf{World record ($-5$, $-6.4\%$)} \\
+\texttt{inv32\_d5\_69} & $32\times 32$ & \texttt{g-XOR} & $5$ & \textbf{69} & 70 unc.\ (DCC '21~\cite{YangZengWang2021}) & \textbf{New depth-5 Pareto record} \\
+\texttt{inv32\_d6\_68\_sxor} & $32\times 32$ & \texttt{s-XOR}$^\dagger$ & $6$ & \textbf{68} & 70 (DCC '21) / 68 unc. & \textbf{Matches 68 in 0-ancilla \texttt{s-XOR}} \\
+\texttt{inv32\_d3\_87} & $32\times 32$ & \texttt{g-XOR} & $3$ & 87 & 88 (ToSC '19) / 86 heur. & $-1$ vs.\ ToSC '19 (Rem.~\ref{rem:depth3}) \\
+\midrule
+\texttt{inv16\_d4\_38} & $16\times 16$ & \texttt{g-XOR} & $4$ & \textbf{38} & 40 (ToSC '19~\cite{LiSunLiWeiHu2019}) & \textbf{World record ($-2$, $-5.0\%$)} \\
+\texttt{inv16\_d5\_37} & $16\times 16$ & \texttt{g-XOR} & $5$ & \textbf{37} & 40 @ $d4$ / 35 unc.~\cite{YangZengWang2021} & \textbf{New depth-5 Pareto point} \\
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+{\footnotesize $^\dagger$Strict in-place 32-register CNOT circuit with zero auxiliary wires and wire-relabeling permutation.}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_pareto_frontier.pdf}
+\caption{Area (two-input XOR gate count) versus latency (exact circuit depth $D$) Pareto frontier for (a)~$32\times 32$ ($4\times 4$ bytes) and (b)~$16\times 16$ ($4\times 4$ nibbles) involutory MDS diffusion circuits, comparing prior benchmarks~\cite{LiSunLiWeiHu2019,YangZengWang2021} with our six Lean~4.37.0 formally certified circuits.}
+\label{fig:pareto}
+\end{figure}
+
+\section{Algebraic Constructions over Trinomial Quotient Rings}
+\label{sec:algebra}
+
+\subsection{Why the Trinomial Ring \texorpdfstring{$R_8 = \F_2[x]/(x^8+x^2+1)$}{R8 = F2[x]/(x^8+x^2+1)} Beats Finite Fields}
+
+For $w=4$, the finite field $\F_{2^4} = \F_2[x]/(x^4+x+1)$ is defined by a primitive trinomial, so multiplication by $x$ and $x^{-1}=x^3+1$ each incur only a single bit-XOR beyond cyclic wire permutation. For $w=8$, by Swan's theorem, no degree-$8$ trinomial over $\F_2$ is irreducible; every irreducible polynomial of degree~$8$ over $\F_2$ has at least five terms (e.g., $x^8+x^4+x^3+x+1$ in AES), forcing at least $3$ extra bit-XORs per shift by $x$.
+
+However, an $R$-entry $4\times 4$ matrix $M\in R^{4\times 4}$ over any finite commutative $\F_2$-algebra $R = \F_2[x]/(p(x))$ ($\deg p = 8$) acts as a $32\times 32$ binary matrix via the regular representation of $R$, and its $k\times k$ block submatrix $M_{R,C}\in R^{k\times k}$ is invertible over $\F_2$ if and only if $\mathrm{det}_R(M_{R,C}) \in R^\times$, i.e.,
+\[
+\gcd\bigl(\mathrm{det}_R(M_{R,C}),\, p(x)\bigr) = 1 \quad \text{in } \F_2[x].
+\]
+Choosing the trinomial modulus $p(x) = x^8 + x^2 + 1 = (x^4 + x + 1)^2$ yields the local Artinian ring
+\[
+R_8 = \F_2[x]/(x^8 + x^2 + 1), \qquad R_8^\times = \{ f(x) \in R_8 : (x^4+x+1) \nmid f(x) \},
+\]
+in which a uniform $15/16 = 93.75\%$ of all ring elements are units. Crucially, in the monomial basis $\{1, x, \dots, x^7\}$ of $R_8$:
+\begin{align}
+x \cdot \sum_{i=0}^7 v_i x^i &= v_7 + v_0 x + (v_1 \oplus v_7) x^2 + \sum_{i=3}^7 v_{i-1} x^i, \label{eq:mul_x}\\
+x^{-1} \cdot \sum_{i=0}^7 v_i x^i &= (x^7 + x)\cdot \sum_{i=0}^7 v_i x^i = v_1 + (v_2 \oplus v_0) x + \sum_{i=2}^6 v_{i+1} x^i + v_0 x^7. \label{eq:mul_xinv}
+\end{align}
+Thus, both $v\mapsto x v$ and $v\mapsto x^{-1} v$ are implemented in-place using \textbf{exactly $1$ bit-XOR} plus a cyclic wire permutation!
+
+\subsection{Jordan-Conjugated Involutions \texorpdfstring{$M = S\,J_{a,b}\,S^{-1}$}{M = S J\_ab S\textasciicircum-1}}
+
+To guarantee $M^2 = I$ structurally while keeping the in-place \texttt{s-XOR} cost minimal, we conjugate the weighted block-swap involution
+\begin{equation}
+\label{eq:J_ab}
+J_{a,b} = \begin{pmatrix}
+0 & 0 & a & 0 \\
+0 & 0 & 0 & b \\
+a^{-1} & 0 & 0 & 0 \\
+0 & b^{-1} & 0 & 0
+\end{pmatrix}, \qquad a, b \in \{1, x, x^{-1}\} \subset R^\times, \qquad J_{a,b}^2 = I_4,
+\end{equation}
+by a product $S = E_4 E_3 E_2 E_1$ of four elementary block-row shear operations $E_t: X_{d_t} \leftarrow X_{d_t} \oplus c_t X_{s_t}$ ($d_t \ne s_t$, $c_t \in \{1, x, x^{-1}\}$). Clearly $M = S\,J_{a,b}\,S^{-1}$ satisfies $M^2 = S J_{a,b}^2 S^{-1} = I_4$.
+
+\begin{proposition}[Exact $8w+4$ Strict In-Place Realization]
+\label{prop:8w4}
+If $S = E_4 E_3 E_2 E_1$ uses three identity coefficients ($c_t = 1$, costing $w$ in-place XORs each) and one shift coefficient ($c_t \in \{x, x^{-1}\}$, costing $w+1$ in-place XORs), and $J_{a,b}$ has $\{a,b\} = \{1, x^{\pm 1}\}$ (costing $1+1=2$ in-place XORs for the paired multiplication by $x$ and $x^{-1}$), then $M = S\,J_{a,b}\,S^{-1}$ admits a direct zero-ancilla \texttt{s-XOR} circuit of exactly
+\[
+2\bigl(3w + (w+1)\bigr) + 2 = 8w + 4 \quad \text{in-place \texttt{s-XOR} gates}.
+\]
+\end{proposition}
+
+Exhaustive enumeration over all $12^4 = 20{,}736$ length-$4$ word-pair schedules $(d_t, s_t)_{t=1}^4$ over $R_8$ yielded $32$ exact involutory MDS schedules achieving $8(8)+4 = 68$ strict \texttt{s-XOR} gates. Selecting schedules with optimal depth-bounded \texttt{g-XOR} compressibility and exact \texttt{s-XOR} depth produced five of our six certified circuits:
+\begin{itemize}[leftmargin=1.8em]
+  \item \texttt{inv32\_d4\_73} ($73$ \texttt{g-XOR}, $D=4$): $S = \bigl((0,1)_1,\,(1,2)_1,\,(2,0)_{x^{-1}},\,(3,1)_1\bigr)$, $J_{x^{-1},1}$ over $R_8$.
+  \item \texttt{inv32\_d5\_69} ($69$ \texttt{g-XOR}, $D=5$): $S = \bigl((0,1)_1,\,(3,0)_1,\,(0,2)_1,\,(1,3)_{x^{-1}}\bigr)$, $J_{1,x}$ over $R_8$.
+  \item \texttt{inv32\_d6\_68\_sxor} ($68$ strict \texttt{s-XOR}, $D=6$): $S = \bigl((1,0)_1,\,(0,3)_x,\,(2,0)_1,\,(3,1)_1\bigr)$, $J_{1,x^{-1}}$ over $R_8$.
+  \item \texttt{inv16\_d4\_38} ($38$ \texttt{g-XOR}, $D=4$) and \texttt{inv16\_d5\_37} ($37$ \texttt{g-XOR}, $D=5$): over $\F_{2^4} = \F_2[x]/(x^4+x+1)$ using $S = \bigl((0,1)_1,\,(1,2)_1,\,(2,0)_{x^{-1}},\,(3,1)_1\bigr)$ and $J_{x^{-1},1}$.
+\end{itemize}
+
+\subsection{The Ultra-Sparse \texorpdfstring{$168$}{168}-Ones Hadamard Involution \texorpdfstring{$H(1,x,x^{-1},x^7)$}{H(1,x,x\textasciicircum-1,x\textasciicircum 7)}}
+
+For a $32\times 32$ binary matrix to admit a depth-$3$ two-input XOR circuit without input cancellations, every row must have Hamming weight at most $2^3 = 8$. The Jordan-conjugated matrices above have maximum row weights $11$ or $12$ (Figure~\ref{fig:sparsity}(a)), requiring depth $\ge 4$.
+
+In $R_8 = \F_2[x]/(x^8+x^2+1)$, however, the relation $x^{-1} = x^7 + x$ triggers a remarkable term cancellation:
+\[
+1 + x + x^{-1} + x^7 = 1 + x + (x^7 + x) + x^7 = 1 \quad \text{in } R_8.
+\]
+Consequently, the $4\times 4$ finite-ring Hadamard matrix
+\begin{equation}
+\label{eq:hadamard}
+H(1, x, x^{-1}, x^7) =
+\begin{pmatrix}
+1 & x & x^7+x & x^7 \\
+x & 1 & x^7 & x^7+x \\
+x^7+x & x^7 & 1 & x \\
+x^7 & x^7+x & x & 1
+\end{pmatrix} \in R_8^{4\times 4}
+\end{equation}
+satisfies $H^2 = (1 + x + x^{-1} + x^7)^2 I_4 = I_4$ identically in characteristic~$2$. Its $32\times 32$ binary expansion (Figure~\ref{fig:sparsity}(b)) has only \textbf{$168$ nonzero bits} out of $1024$ ($16.4\%$ density): $28$ rows have weight~$5$ and $4$ rows have weight~$7 \le 2^3$. All $69$ square block submatrices have unit determinants in $R_8$, making $H(1,x,x^{-1},x^7)$ an exact involutory MDS matrix realizable in $87$~\texttt{g-XOR} gates at exact depth~$3$ (\texttt{inv32\_d3\_87}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.88\textwidth]{fig_matrix_sparsity.pdf}
+\caption{Bit-level sparsity patterns and row-weight histograms of two $32\times 32$ involutory MDS matrices over $R_8 = \F_2[x]/(x^8+x^2+1)$: (a)~Jordan-conjugated matrix for \texttt{inv32\_d4\_73} ($215$ nonzeros, max row weight $11 > 2^3$); (b)~ultra-sparse Hadamard involution $H(1,x,x^{-1},x^7)$ for \texttt{inv32\_d3\_87} ($168$ nonzeros, $28$ rows of weight $5$ and $4$ rows of weight $7 \le 2^3$, enabling exact depth~$3$).}
+\label{fig:sparsity}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Structural metrics, exact depth-layer gate distributions, and SHA-256 checksums of the archived circuit files in \texttt{data/}.}
+\label{tab:metrics}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Data File (\texttt{data/}) & Ring & Nonzeros & Row Wt & Depth-Layer Gate Profile & SHA-256 (prefix) \\
+\midrule
+\texttt{inv32\_gxor\_73\_depth4.txt} & $R_8$ & $215/1024$ & $[4,11]$ & $[21, 20, 15, 17]$ & \texttt{090c5bb126b3} \\
+\texttt{inv32\_gxor\_69\_depth5.txt} & $R_8$ & $215/1024$ & $[4,12]$ & $[17, 19, 10, 16, 7]$ & \texttt{71510f034e3c} \\
+\texttt{inv32\_sxor\_68\_depth6.txt} & $R_8$ & $226/1024$ & $[4,12]$ & $[16, 16, 9, 14, 10, 3]$ & \texttt{7e9fc8c82ccf} \\
+\texttt{inv32\_gxor\_87\_depth3.txt} & $R_8$ & $168/1024$ & $[5,7]$  & $[27, 28, 32]$ & \texttt{7d3b37e194d0} \\
+\texttt{inv16\_gxor\_38\_depth4.txt} & $\F_{2^4}$ & $111/256$ & $[4,11]$ & $[10, 10, 7, 11]$ & \texttt{2cd9488ba97c} \\
+\texttt{inv16\_gxor\_37\_depth5.txt} & $\F_{2^4}$ & $111/256$ & $[4,11]$ & $[9, 9, 6, 8, 5]$ & \texttt{712759a63c8c} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.94\textwidth]{fig_depth_profiles.pdf}
+\caption{Exact gate-level depth-layer distributions (number of two-input XOR gates at each logic level $d = 1,\dots,D$) across all six formally verified involutory MDS circuits.}
+\label{fig:depths}
+\end{figure}
+
+\section{Depth-Bounded Straight-Line Program Synthesis}
+\label{sec:synthesis}
+
+Given a target binary matrix $M\in\F_2^{N\times N}$ and an exact depth ceiling $D$, finding a minimal \texttt{g-XOR} straight-line program is an NP-hard linear-circuit optimization problem. Our circuits in Table~\ref{tab:summary} were synthesized by combining two exact pruning and neighborhood-improvement ideas:
+\begin{enumerate}[leftmargin=1.8em]
+  \item \textbf{Exact Kraft Feasibility Condition.} Suppose a target output row $t\in\F_2^N$ is currently expressed as the XOR of $m$ available wires with logic depths $d_1,\dots,d_m$. By the binary-tree Kraft inequality, these $m$ wires can be combined via two-input XOR gates into a single wire of depth at most $D$ if and only if
+  \begin{equation}
+  \label{eq:kraft}
+  \sum_{i=1}^m 2^{d_i} \le 2^D.
+  \end{equation}
+  Condition~\eqref{eq:kraft} is checked in $O(1)$ exact integer arithmetic at every candidate gate addition, guaranteeing strict depth admissibility while allowing cancellations (two-term and three-term XOR reductions that decrease $\sum 2^{d_i}$).
+  \item \textbf{Output-Subset Large Neighborhood Search (LNS).} Starting from diverse depth-feasible Boyar--Peralta-style greedy solutions, we maintain a pool of distinct minimal-gate DAGs. At each iteration, a random subset of $k$ output rows is released, the dependency closure of the remaining $N-k$ outputs is preserved verbatim, and only the $k$ released outputs are re-synthesized under the exact Kraft bound~\eqref{eq:kraft}.
+\end{enumerate}
+Crucially, none of the synthesis heuristics enter the trusted computing base: once a candidate gate list is discovered, its cryptographic correctness is proved unconditionally inside the Lean~4 kernel and re-verified by three independent zero-float checkers.
+
+\section{End-to-End Pure-Kernel Lean~4.37.0 Formal Verification}
+\label{sec:lean}
+
+To eliminate any possibility of indexing bugs, wire-ordering mismatches, or floating-point rounding errors, we formalized all six circuits in \textbf{pure Lean~4.37.0} using only the core Lean standard library (no Mathlib dependency, zero \texttt{sorry}, zero \texttt{admit}, zero custom \texttt{axiom}, zero \texttt{native\_decide}, zero \texttt{unsafe}, and zero \texttt{implemented\_by}).
+
+\subsection{Direct Boolean Gate Semantics and Zero-Gap Symbolic Soundness}
+
+For \texttt{g-XOR} circuits (\texttt{GxorCircuit n}) and strict in-place \texttt{s-XOR} circuits (\texttt{SxorCircuit n}), we define direct bit-level evaluators \texttt{evalGxor} and \texttt{evalSxor} of type $\texttt{BitVec } n \to \texttt{BitVec } n$ that execute every gate literally on Boolean wires/registers. We also define a symbolic mask evaluator (\texttt{gxorMatrix} / \texttt{sxorMatrix}) that propagates $n$-bit linear masks once across the gate list. By structural induction on the gate sequence (\texttt{InvolutoryMDS/Linear.lean}), we prove the unconditional equivalence theorems:
+\begin{align*}
+\forall x : \texttt{BitVec } n, \quad &\texttt{evalGxor } c\, x = \texttt{matVecMul } n\, (\texttt{gxorMatrix } c)\, x, \\
+\forall x : \texttt{BitVec } n, \quad &\texttt{evalSxor } c\, x = \texttt{matVecMul } n\, (\texttt{sxorMatrix } c)\, x.
+\end{align*}
+This immediately yields $\F_2$-linearity for all $x,y\in\texttt{BitVec } n$, and reduces involutivity ($C(C(x)) = x$ for all $x$) to verifying $\texttt{matMul } M\, M = \texttt{idMat } n$ in the kernel.
+
+\subsection{Zero-Gaussian-Elimination MDS and Dual Branch-Number Proof}
+
+Running Gaussian elimination inside a proof-assistant kernel on all $69$ block submatrices ($16$ of size $8\times 8$, $36$ of size $16\times 16$, $16$ of size $24\times 24$, and $1$ of size $32\times 32$) is both unnecessary and slow. Instead, we exploit involutivity to prove a sharp algebraic reduction (\texttt{InvolutoryMDS/MDS.lean}):
+
+\begin{theorem}[Involutory Reduction for Optimal Branch Number and Full MDS]
+\label{thm:inv_mds}
+Let $M \in \F_2^{4w\times 4w}$ ($w > 0$) satisfy $M^2 = I_{4w}$. Suppose that for every $1\times 1$ block submatrix $A_{r,c}\in\F_2^{w\times w}$ ($16$ blocks) and every $2\times 2$ block submatrix $A_{\{r_0,r_1\},\{c_0,c_1\}}\in\F_2^{2w\times 2w}$ ($36$ blocks), there exists a matrix $B$ satisfying both $BA = I$ and $AB = I$ over $\F_2$. Then:
+\begin{enumerate}[leftmargin=1.8em]
+  \item \textbf{Differential branch number~$5$:} $\forall x\ne 0,\; \wt_w(x) + \wt_w(Mx) \ge 5$, attained at $x = e_0$.
+  \item \textbf{Linear branch number~$5$:} $\forall u\ne 0,\; \wt_w(u) + \wt_w(M^\top u) \ge 5$, where $\langle u, Mx\rangle_{\F_2} = \langle M^\top u, x\rangle_{\F_2}$.
+  \item \textbf{Full MDS ($69/69$ block submatrices):} Every $1\times 1$ ($16$), $2\times 2$ ($36$), $3\times 3$ ($16$), and $4\times 4$ ($1$) square block submatrix of $M$ is injective over $\F_2$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}[Proof sketch (formalized in \texttt{InvolutoryMDS/MDS.lean})]
+Let $x\ne 0$ and $y = Mx$. Since $M^2 = I$, $y\ne 0$, so $\wt_w(x), \wt_w(y) \ge 1$. If $\wt_w(x) + \wt_w(y) \le 4$:
+(i)~If $\wt_w(x)=1$, then $\wt_w(y)\le 3$, so $y$ has a zero block $r$ and $x$ has a unique nonzero block $c$; hence $A_{r,c} x_c = 0$, contradicting $B_{r,c} A_{r,c} = I_w$.
+(ii)~If $\wt_w(x)=2$, then $\wt_w(y)\le 2$, so $y$ vanishes on two blocks $\{r_0,r_1\}$ while $x$ is supported on $\{c_0,c_1\}$; hence $A_{\{r_0,r_1\},\{c_0,c_1\}} x_{\{c_0,c_1\}} = 0$, contradicting $BA = I_{2w}$.
+(iii)~If $\wt_w(x)=3$, then $\wt_w(y)=1$; applying case~(i) to $y$ (using $My = M^2x = x$, so $\wt_w(My)=3$) yields a contradiction.
+Thus $\wt_w(x)+\wt_w(Mx)\ge 5$. The linear branch number follows identically by applying the same argument to $M^\top$, using functional adjointness $\langle u, Mx\rangle = \langle M^\top u, x\rangle$ (\texttt{dotGF2\_transpose}) and the right-inverse identities $AB = I$ to deduce injectivity of $A^\top$. Finally, if any $3\times 3$ block submatrix had a nonzero kernel vector $v$, embedding $v$ into $\F_2^{4w}$ with a zero fourth block produces $x\ne 0$ with $\wt_w(x)\le 3$ and $\wt_w(Mx)\le 1$, contradicting $\BN_d(M)\ge 5$.
+\end{proof}
+
+By Theorem~\ref{thm:inv_mds}, each circuit certificate (\texttt{InvolutoryMDS/Cert*.lean}) embeds only the precomputed $16$ ($w\times w$) and $36$ ($2w\times 2w$) exact $\F_2$ inverse matrices, and the Lean~4.37.0 kernel verifies $M^2=I$, $BA=I$, and $AB=I$ purely by kernel reduction (\texttt{rfl} and \texttt{decide}). The combined master theorem \texttt{all\_six\_involutory\_mds\_circuits\_verified} in \texttt{InvolutoryMDS/Main.lean} builds cleanly from scratch (\texttt{lake clean \&\& lake build}) in \textbf{20.3 seconds} wall-clock on Apple Silicon, with zero compiler warnings and strictly standard axioms \texttt{[propext, Classical.choice, Quot.sound]} verified by \texttt{InvolutoryMDS/Audit.lean}.
+
+\subsection{Triple-Independent Zero-Float Verification}
+
+To ensure complete cross-language independence between the archived data files and the Lean formalization, the repository ships three independent zero-float verifiers (Table~\ref{tab:verifiers}), all automated in a 5-job GitHub Actions CI pipeline alongside Lean~4.37.0 and \LaTeX\ compilation:
+\begin{enumerate}[leftmargin=1.8em]
+  \item \textbf{Python stdlib (\texttt{python/verify\_circuits.py}):} Verifies \texttt{data/SHA256SUMS.txt}, gate validity, depth, $C(C(e_k))=e_k$, $M^2=I$, all $69/69$ block minor ranks over $\F_2$, exhaustive branch number over all $2^{16}-1 = 65{,}535$ nonzero inputs for $N=16$, and \emph{bit-for-bit synchronization} between the archived circuit files in \texttt{data/} and the Lean modules \texttt{InvolutoryMDS/Cert*.lean}.
+  \item \textbf{Strict C99 (\texttt{c99/verify\_circuits.c}):} Built under \texttt{-std=c99 -O2 -Wall -Wextra -Werror}; independently checks gate lists, depths, basis vectors, $10{,}000$ deterministic \texttt{xorshift64} linearity and involutivity vector pairs per circuit, $M^2=I$, $69/69$ block ranks, and exhaustive $2^{16}-1$ branch numbers.
+  \item \textbf{Pure-stdlib Julia (\texttt{julia/verify\_circuits.jl}):} Executed with \texttt{julia -{}-startup-file=no}; independently verifies all six circuits, $69/69$ block minor ranks, and exhaustive $16$-bit branch numbers.
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{Verification coverage across the pure-kernel Lean~4.37.0 proof suite and the three independent zero-float verifiers.}
+\label{tab:verifiers}
+\footnotesize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{@{}llllc@{}}
+\toprule
+Engine & Toolchain & Axioms / Flags & Verification Scope & Status \\
+\midrule
+Lean 4 proof & Lean 4.37.0 & \texttt{[propext, Classical.choice, Quot.sound]} & All 6 (25 jobs, 20.3\,s) & PASS \\
+Verifier 1 & Python 3 stdlib & Zero floats, SHA-256, Lean sync & All 6 + 69/69 + $65{,}535$ BN & PASS \\
+Verifier 2 & Strict C99 & \texttt{-std=c99 -O2 -Wall -Wextra -Werror} & All 6 + 10k rand + 69/69 & PASS \\
+Verifier 3 & Julia stdlib & \texttt{-{}-startup-file=no}, zero floats & All 6 + 69/69 + $65{,}535$ BN & PASS \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+By lifting involutory MDS constructions from finite fields to the commutative trinomial quotient ring $R_8 = \F_2[x]/(x^8+x^2+1)$, we established new area--latency Pareto records across both $32\times 32$ and $16\times 16$ diffusion layers ($73$~g-XORs at depth~$4$, $69$~g-XORs at depth~$5$, $68$~strict in-place \texttt{s-XOR}s at depth~$6$, $38$~g-XORs at depth~$4$, and $37$~g-XORs at depth~$5$), along with an ultra-sparse $168$-ones Hadamard involution yielding $87$~g-XORs at depth~$3$. Every gate list and cryptographic property is formally certified end-to-end inside the Lean~4.37.0 kernel and triple-checked independently in Python, C99, and Julia. Promising directions for future work include exploring non-commutative $\GL(8,2)$ involutions below $68$~\texttt{s-XOR}s and certifying depth-$3$ circuits below $86$~XORs.
+
+\begin{thebibliography}{9}
+
+\bibitem{DuvalLeurent2018}
+S.~Duval and G.~Leurent,
+\emph{MDS matrices with lightweight circuits},
+IACR Transactions on Symmetric Cryptology \textbf{2018} (2018), no.~2, 48--78.
+
+\bibitem{LiSunLiWeiHu2019}
+S.~Li, S.~Sun, C.~Li, Z.~Wei, and L.~Hu,
+\emph{Constructing low-latency involutory MDS matrices with lightweight circuits},
+IACR Transactions on Symmetric Cryptology \textbf{2019} (2019), no.~1, 84--117.
+
+\bibitem{YangZengWang2021}
+Q.~Yang, X.~Zeng, and S.~Wang,
+\emph{Lightweight involutory MDS matrices with fewer XORs},
+Designs, Codes and Cryptography \textbf{89} (2021), 2411--2436.
+
+\bibitem{WangLiTianZeng2023}
+S.~Wang, M.~Li, L.~Tian, and X.~Zeng,
+\emph{Lower bounds on the XOR counts of MDS matrices},
+Advances in Mathematics of Communications \textbf{17} (2023), no.~4, 895--915.
+
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,25 @@
+# Lean 4 / Lake build outputs
+.lake/
+*.olean
+*.ilean
+
+# Compiled C verifier binaries
+verify_circuits
+*.o
+*.out
+
+# LaTeX auxiliary files
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.toc
+paper/*.bbl
+paper/*.blg
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.synctex.gz
+
+# Python / OS caches
+__pycache__/
+*.pyc
+.DS_Store

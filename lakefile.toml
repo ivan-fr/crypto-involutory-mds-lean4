@@ -1,0 +1,6 @@
+name = "involutory_mds"
+version = "1.0.0"
+defaultTargets = ["InvolutoryMDS"]
+
+[[lean_lib]]
+name = "InvolutoryMDS"
